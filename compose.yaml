@@ -1,0 +1,55 @@
+name: smartproject
+services:
+  mysql:
+    image: mysql:8.0
+    command: [--character-set-server=utf8mb4, --collation-server=utf8mb4_0900_ai_ci]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+      MYSQL_DATABASE: smartproject_db
+      MYSQL_USER: smartproject
+      MYSQL_PASSWORD: ${DB_PASSWORD:?required}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./database:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: [CMD-SHELL, 'mysql -h 127.0.0.1 -u smartproject -p"$$MYSQL_PASSWORD" smartproject_db -e "SELECT COUNT(*) FROM users"']
+      interval: 5s
+      timeout: 5s
+      retries: 40
+  ai-service:
+    build: ./ai-service
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    environment:
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-local-demo-ai-token}
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-local-demo-ai-token}
+      DB_URL: jdbc:mysql://mysql:3306/smartproject_db?characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_ai_ci&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+      DB_PASSWORD: ${DB_PASSWORD:?required}
+      JWT_SECRET: ${JWT_SECRET:?required}
+      DEV_PASSWORD: ${DEV_PASSWORD:?required}
+    ports: ['127.0.0.1:8081:8081']
+    depends_on:
+      mysql:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+  frontend:
+    restart: unless-stopped
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8081/api/v1
+    ports: ["127.0.0.1:3001:3001"]
+    depends_on:
+      - backend
+volumes:
+  mysql-data:
